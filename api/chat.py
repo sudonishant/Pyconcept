@@ -19,6 +19,9 @@ def _is_allowed_origin(origin: str) -> bool:
 
 
 def get_openrouter_key() -> str:
+    # Server-side key proxy is opt-in to prevent unauthenticated quota abuse on public hosting.
+    if os.environ.get("PYCONCEPT_ALLOW_SERVER_CHAT_KEY", "") != "1":
+        return ""
     return os.environ.get("OPENROUTER_API_KEY", "").strip()
 
 
