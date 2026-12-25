@@ -4,3 +4,9 @@
 @media(prefers-reduced-motion:reduce){.guide-token{animation:none!important}}
 
 @media(max-width:720px){.guided-lesson{scroll-margin-top:160px}}
+
+/* Accessibility & reduced motion */
+:focus-visible { outline: 2px solid #ce0505; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

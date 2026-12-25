@@ -2,8 +2,20 @@
 from http.server import BaseHTTPRequestHandler
 import json
 import os
+import re
 import urllib.error
 import urllib.request
+
+
+def _is_allowed_origin(origin: str) -> bool:
+    if not origin:
+        return False
+    configured = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+    if configured:
+        return origin in configured
+    if origin == "https://pyconcept.neeshant.in":
+        return True
+    return bool(re.match(r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$", origin))
 
 
 def get_openrouter_key() -> str:
@@ -17,7 +29,14 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._json(400, {"error": "Invalid Content-Length"})
+            return
+        if length < 0 or length > 32768:
+            self._json(413, {"error": "Request body too large"})
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8"))
@@ -30,9 +49,14 @@ class handler(BaseHTTPRequestHandler):
             self._json(401, {"error": "OPENROUTER_API_KEY is not configured."})
             return
 
-        topic = body.get("topic", "Python")
-        code = (body.get("code") or "")[:1500]
-        messages = body.get("messages") or []
+        topic = str(body.get("topic", "Python"))[:80]
+        code = str(body.get("code") or "")[:1500]
+        raw_messages = body.get("messages") or []
+        safe_messages = [
+            {"role": m["role"], "content": str(m.get("content", ""))[:1500]}
+            for m in raw_messages[-8:]
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+        ]
 
         sys_prompt = (
             f"You are PyBot, a friendly, concise Python tutor inside PyConcept Explorer "
@@ -47,7 +71,7 @@ class handler(BaseHTTPRequestHandler):
 
         req_payload = json.dumps({
             "model": body.get("model") or "google/gemini-2.0-flash-exp:free",
-            "messages": [{"role": "system", "content": sys_prompt}, *messages[-8:]],
+            "messages": [{"role": "system", "content": sys_prompt}, *safe_messages],
             "max_tokens": 420,
             "temperature": 0.6,
         }).encode("utf-8")
@@ -71,11 +95,14 @@ class handler(BaseHTTPRequestHandler):
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="ignore")
             self._json(exc.code, {"error": f"OpenRouter HTTP {exc.code}: {err_body[:220]}"})
-        except Exception as exc:
-            self._json(500, {"error": str(exc)})
+        except Exception:
+            self._json(500, {"error": "Upstream AI service error."})
 
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin", "")
+        self.send_header("Vary", "Origin")
+        if _is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-OpenRouter-Key")
 

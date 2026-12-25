@@ -58,6 +58,7 @@ def run_python_code(code: str, stdin_data: str = "") -> dict:
             capture_output=True,
             text=True,
             timeout=5,
+            env={},
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
         return {
@@ -232,7 +233,14 @@ class StudioHandler(SimpleHTTPRequestHandler):
             self.wfile.write(msg)
             return
         if parsed.path == "/api/run-python":
-            length = int(self.headers.get("Content-Length", "0"))
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self.send_error(400, "Invalid Content-Length")
+                return
+            if length < 0 or length > 32768:
+                self.send_error(413, "Request body too large")
+                return
             raw = self.rfile.read(length) if length > 0 else b"{}"
             try:
                 body = json.loads(raw.decode("utf-8"))
@@ -254,7 +262,14 @@ class StudioHandler(SimpleHTTPRequestHandler):
             self.send_error(404, "Not found")
             return
 
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.send_error(400, "Invalid Content-Length")
+            return
+        if length < 0 or length > 32768:
+            self.send_error(413, "Request body too large")
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8"))
